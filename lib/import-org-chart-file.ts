@@ -26,6 +26,7 @@ const headerAliases: Record<(typeof importColumns)[number], string[]> = {
   sourceCertainty: ["sourcecertainty", "certainty", "confidence", "reviewstatus"],
   reviewNote: ["reviewnote", "reviewquestion", "ambiguity", "uncertaintynote"],
   planningState: ["planningstate", "organizationstate", "orgstate", "scenario"],
+  reportingPlacement: ["reportingplacement", "parentplacement"],
   relationshipType: ["relationshiptype", "reportingrelationshiptype", "edgetype"],
   relationshipSourceLocator: [
     "relationshipsourcelocator",
@@ -228,13 +229,13 @@ function normalizeWorkbookRows(matrix: string[][]): {
         parentId: read("parentId"),
         positionTitle: read("positionTitle"),
         assignmentLabel,
-        positionStatus: ["filled", "acting", "vacant"].includes(statusValue)
+        positionStatus: ["filled", "acting", "vacant", "not_specified"].includes(statusValue)
           ? statusValue
           : /vacant/i.test(assignmentLabel)
             ? "vacant"
             : assignmentLabel
               ? "filled"
-              : "vacant",
+              : "not_specified",
         effectiveDate: read("effectiveDate"),
         publicationVisibility:
           read("publicationVisibility").toLowerCase() === "public"
@@ -245,6 +246,7 @@ function normalizeWorkbookRows(matrix: string[][]): {
         sourceCertainty: read("sourceCertainty"),
         reviewNote: read("reviewNote"),
         planningState: read("planningState"),
+        reportingPlacement: read("reportingPlacement"),
         relationshipType: read("relationshipType"),
         relationshipSourceLocator: read("relationshipSourceLocator"),
         relationshipSourceCertainty: read("relationshipSourceCertainty"),

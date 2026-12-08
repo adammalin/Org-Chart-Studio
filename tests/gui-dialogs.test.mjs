@@ -8,7 +8,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const workspaceSource = readFileSync(
   path.join(projectRoot, "app", "orgchart-studio.tsx"),
   "utf8",
-);
+).replace(/\s+/g, " ");
 const workspaceStyles = readFileSync(
   path.join(projectRoot, "app", "globals.css"),
   "utf8",
@@ -36,17 +36,18 @@ test("AI proposal review keeps actionable buttons and failures inside its modal"
 });
 
 test("first-run onboarding is interactive, dismissible, and replayable", () => {
-  assert.match(workspaceSource, /orgchart-studio-onboarding-v1/);
+  const tutorial = readFileSync(path.join(projectRoot, "app", "studio-tutorial.tsx"), "utf8");
+  const topics = readFileSync(path.join(projectRoot, "lib", "studio-tutorial.ts"), "utf8");
+  assert.match(topics, /orgchart-studio-onboarding-v1/);
   assert.match(workspaceSource, /Tips &amp; tour/);
-  assert.match(workspaceSource, /aria-labelledby="onboarding-tour-title"/);
-  assert.match(
-    workspaceSource,
-    /onboardingStep === null \|\| reviewNeedsAttention[\s\S]*ONBOARDING_TOUR_STEPS\[onboardingStep\]/,
-  );
-  assert.match(workspaceSource, /Skip tour/);
-  assert.match(workspaceSource, /Finish tour/);
-  assert.match(workspaceSource, /data-tour-target="ai-control"/);
-  assert.match(workspaceSource, /data-tour-target="presentation"/);
+  assert.match(workspaceSource, /tutorialOpen && !reviewNeedsAttention/);
+  assert.match(tutorial, /aria-labelledby="studio-tutorial-title"/);
+  assert.match(tutorial, /Close tutorial/);
+  assert.match(tutorial, /Finish tour/);
+  assert.match(tutorial, /Start .*Simple.*Advanced.* tour/);
+  assert.match(tutorial, /event.key==='Tab'/);
+  assert.match(tutorial, /event.key==='Escape'/);
+  assert.match(workspaceSource, /setWorkspaceView\(tutorialReturnView.current\)/);
 });
 
 test("compact groups are the default presentation and individual cards remain available", () => {
@@ -79,10 +80,10 @@ test("completed MCP work refreshes the visible library and opens review screens 
   assert.match(workspaceSource, /setCharts\(data\.charts\)/);
 });
 
-test("retained-source AI access is explicit, session-only, and off by default", () => {
-  assert.match(workspaceSource, /sourceAccessEnabled: false/);
-  assert.match(workspaceSource, /Allow retained-source extraction for this session/);
-  assert.match(workspaceSource, /Off by default/);
+test("retained-source AI access defaults on with an explicit session opt-out", () => {
+  assert.match(workspaceSource, /sourceAccessEnabled: true/);
+  assert.match(workspaceSource, /Allow retained-source extraction/);
+  assert.match(workspaceSource, /Enabled by default/);
   assert.match(workspaceSource, /Raw files are never returned/);
 });
 
@@ -124,7 +125,8 @@ test("selected unit details use a dismissible editor-only drawer", () => {
     workspaceSource,
     /const detailPanelVisible = workspaceView === "canvas" && Boolean\(selectedNode\)/,
   );
-  assert.match(workspaceSource, /detailPanelVisible && selectedNode/);
+  assert.match(workspaceSource, /selectedNode && \(detailPanelVisible \|\| preserveTutorialEditor\)/);
+  assert.match(workspaceSource, /hidden=\{!detailPanelVisible\}/);
   assert.match(workspaceSource, /aria-label="Close selected unit details"/);
   assert.match(workspaceSource, /dismissedSelectionIdsRef/);
   assert.match(
@@ -165,6 +167,6 @@ test("accessible hierarchy table supports data auditing and practical filters", 
 test("desktop backups allow optional encryption and expose a configured-folder run action", () => {
   assert.match(workspaceSource, /desktopBackupDestinationMissing/);
   assert.match(workspaceSource, /Run backup now/);
-  assert.match(workspaceSource, /Encrypted or explicitly confirmed unencrypted/);
+  assert.match(workspaceSource, /Encrypted or unencrypted/);
   assert.doesNotMatch(workspaceSource, /unencryptedCloudBackupBlocked/);
 });
