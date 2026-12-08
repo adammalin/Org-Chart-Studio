@@ -828,6 +828,8 @@ function capturedSourceRoutes(nodes: EdgeRoutingNode[], edges: Edge[]): Map<stri
     if (capture.points.some((point, index) => index > 0 &&
         Math.abs(point.x - capture.points[index - 1].x) > EPSILON &&
         Math.abs(point.y - capture.points[index - 1].y) > EPSILON)) continue;
+    const obstacles = nodes.filter(n => n.id !== source.id && n.id !== target.id).map(n => ({id:n.id,left:n.x,right:n.x+n.width,top:n.y,bottom:n.y+n.height}));
+    if (segmentsForPoints(capture.points).some(segment => obstacles.some(obstacle => segmentIntersectsObstacle(segment, obstacle)))) continue;
     captured.set(edge.id, capture.points.map(point => ({...point})));
   }
   return captured;

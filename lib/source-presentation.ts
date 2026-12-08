@@ -7,6 +7,8 @@ import type { SourceBounds, SupportPanel } from './chart-supplements';
 export interface SourceStroke { points: {x:number;y:number}[]; color:string; width:number; dash?:number[]; }
 export interface SourceCardPresentation { bounds:SourceBounds; contentKey:string; card:OfficialCard; }
 export interface SourcePresentation {
+  /** Keep the source evidence, but use live routes after a structural edit. */
+  wireLayerDisabled?: boolean;
   cards:Record<string,SourceCardPresentation>;
   panels:Record<string,SourceCardPresentation>;
   relationships:{id:string;source:string;target:string;type:string}[];
@@ -26,7 +28,7 @@ export function sourceCardPresentation(source:SourceCardPresentation|undefined,k
 /** A changed relationship, moved/resized card, panel or manual route disables the captured wire layer. */
 export function sourcePresentationActive(chart:Pick<ChartDocument,'nodes'|'edges'|'supportPanels'|'sourceLayout'>):boolean {
   const source=chart.sourceLayout?.presentation;
-  if(!source||Object.keys(source.cards).length!==chart.nodes.length||Object.keys(source.panels).length!==(chart.supportPanels??[]).length)return false;
+  if(!source||source.wireLayerDisabled||Object.keys(source.cards).length!==chart.nodes.length||Object.keys(source.panels).length!==(chart.supportPanels??[]).length)return false;
   if(chart.nodes.some(n=>{const b=source.cards[n.id]?.bounds;return !b||source.cards[n.id].contentKey!==unitPresentationKey(n.data.unit)||!near(b.x,n.position.x)||!near(b.y,n.position.y)||!near(b.width,Number(n.style?.width))||!near(b.height,Number(n.style?.height));}))return false;
   if((chart.supportPanels??[]).some(p=>{const b=source.panels[p.id]?.bounds,g=p.geometry;return !b||!g||source.panels[p.id].contentKey!==panelPresentationKey(p)||!near(b.x,g.x)||!near(b.y,g.y)||!near(b.width,g.width)||!near(b.height,g.height);}))return false;
   const edges=new Map(chart.edges.map(e=>[e.id,e]));
@@ -43,8 +45,9 @@ function card(v:unknown):OfficialCard {
 }
 export function normalizeSourcePresentation(raw:unknown,nodeIds:Set<string>,panelIds:Set<string>,edgeIds:Set<string>):SourcePresentation {
   const p=object(raw);
+  if(p.wireLayerDisabled!==undefined&&typeof p.wireLayerDisabled!=="boolean")throw Error('Invalid source wire-layer state.');
   function cards(raw:unknown,ids:Set<string>){const entries=Object.entries(object(raw));if(entries.length>ids.size)throw Error('Too many source presentation cards.');return Object.fromEntries(entries.map(([id,raw])=>{if(!ids.has(id))throw Error('Source presentation references an unknown card.');const v=object(raw);return[id,{bounds:bounds(v.bounds),contentKey:str(v.contentKey,100000),card:card(v.card)}];}));}
   if(!Array.isArray(p.relationships)||p.relationships.length>edgeIds.size||!Array.isArray(p.strokes)||p.strokes.length>10000||!Array.isArray(p.annotations)||p.annotations.length>200)throw Error('Invalid source presentation size.');
   const seen=new Set<string>();
-  return {cards:cards(p.cards,nodeIds),panels:cards(p.panels,panelIds),relationships:p.relationships.map(raw=>{const r=object(raw),id=str(r.id,200),source=str(r.source,200),target=str(r.target,200);if(seen.has(id)||!edgeIds.has(id)||!nodeIds.has(source)||!nodeIds.has(target))throw Error('Invalid source presentation relationship.');seen.add(id);return{id,source,target,type:str(r.type,100)};}),strokes:p.strokes.map(raw=>{const s=object(raw);if(!Array.isArray(s.points)||s.points.length<2||s.points.length>100)throw Error('Invalid source stroke.');const dash=s.dash;if(dash!==undefined&&(!Array.isArray(dash)||dash.length>8))throw Error('Invalid source stroke dash.');return{points:s.points.map(raw=>{const pt=object(raw);return{x:num(pt.x),y:num(pt.y)};}),color:rgb(s.color),width:num(s.width,.001,100),...(Array.isArray(dash)?{dash:dash.map(d=>num(d,.001,1000))}:{})};}),annotations:p.annotations.map(raw=>{const a=object(raw);return{bounds:bounds(a.bounds),card:card(a.card)};})};
+  return {...(p.wireLayerDisabled===true?{wireLayerDisabled:true}:{}),cards:cards(p.cards,nodeIds),panels:cards(p.panels,panelIds),relationships:p.relationships.map(raw=>{const r=object(raw),id=str(r.id,200),source=str(r.source,200),target=str(r.target,200);if(seen.has(id)||!edgeIds.has(id)||!nodeIds.has(source)||!nodeIds.has(target))throw Error('Invalid source presentation relationship.');seen.add(id);return{id,source,target,type:str(r.type,100)};}),strokes:p.strokes.map(raw=>{const s=object(raw);if(!Array.isArray(s.points)||s.points.length<2||s.points.length>100)throw Error('Invalid source stroke.');const dash=s.dash;if(dash!==undefined&&(!Array.isArray(dash)||dash.length>8))throw Error('Invalid source stroke dash.');return{points:s.points.map(raw=>{const pt=object(raw);return{x:num(pt.x),y:num(pt.y)};}),color:rgb(s.color),width:num(s.width,.001,100),...(Array.isArray(dash)?{dash:dash.map(d=>num(d,.001,1000))}:{})};}),annotations:p.annotations.map(raw=>{const a=object(raw);return{bounds:bounds(a.bounds),card:card(a.card)};})};
 }

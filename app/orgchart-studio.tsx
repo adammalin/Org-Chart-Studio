@@ -48,6 +48,7 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useUpdateNodeInternals,
   type Edge,
   type EdgeProps,
   type NodeMouseHandler,
@@ -490,6 +491,12 @@ function OrgUnitNode({ id, data, selected }: NodeProps<OrgFlowNode>) {
     data.sourcePortCount ?? data.childCount ?? 0,
   );
   const targetSide = data.targetSide ?? "top";
+  const updateNodeInternals = useUpdateNodeInternals();
+  useEffect(() => {
+    // React Flow otherwise keeps stale handle bounds when the first child is
+    // added or routing moves a port without changing this card's dimensions.
+    updateNodeInternals(id);
+  }, [id, hasChildren, sourceHandleCount, targetSide, data.targetPortOffset, cardWidth, cardHeight, updateNodeInternals]);
 
   return (
     <article
@@ -2202,6 +2209,7 @@ function StudioWorkspace() {
           currentVersion?: number;
           currentUpdatedAt?: string;
           returnedToDraft?: boolean;
+          layout?: { movedCards: number; warnings: string[] };
         };
         if (
           response.status === 409 &&
@@ -2225,11 +2233,18 @@ function StudioWorkspace() {
           saveGeneration === saveGenerationRef.current &&
           !saveQueuedRef.current
         ) {
+          // Hydrate the exact saved edit+layout as one operation, without
+          // overwriting a newer keystroke or drag that arrived during the save.
+          const selectedNodes = new Set(nodes.filter(n => n.selected).map(n => n.id));
+          setNodes(data.chart.nodes.map(n => selectedNodes.has(n.id) ? { ...n, selected: true } : n));
+          setEdges(data.chart.edges);
           setSaveState("saved");
+          if (data.layout?.warnings.length) setNotice(data.layout.warnings.join(" "));
+          else if (data.layout?.movedCards) setNotice(`Layout refreshed for ${data.layout.movedCards} ${data.layout.movedCards === 1 ? "card" : "cards"}; manual pins preserved. Saved with this edit.`);
         }
-        if (data.returnedToDraft) {
+        if (data.returnedToDraft && saveGeneration === saveGenerationRef.current) {
           setNotice(
-            `Editing began from Current v${chartSnapshot.version}. That Current checkpoint is preserved, and the working chart is now a Draft.`,
+            [`Editing began from Current v${chartSnapshot.version}. That Current checkpoint is preserved, and the working chart is now a Draft.`, ...(data.layout?.warnings ?? [])].join(" "),
           );
         }
       } catch {
@@ -2252,7 +2267,7 @@ function StudioWorkspace() {
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [activeChartId, edges, nodes, saveRetryRevision]);
+  }, [activeChartId, edges, nodes, saveRetryRevision, setEdges, setNodes]);
 
   const hiddenIds = useMemo(() => {
     const hidden = new Set<string>();
@@ -3571,6 +3586,11 @@ function StudioWorkspace() {
       return;
     }
     const branchIds = descendantIds(selectedNode.id, edges);
+    const anchoredPanels = activeChart?.supportPanels?.filter(panel => branchIds.has(panel.anchorUnitId)) ?? [];
+    if (anchoredPanels.length) {
+      setNotice(`This branch anchors ${anchoredPanels.length} support ${anchoredPanels.length === 1 ? "panel" : "panels"}. Use Edit support panels to move or remove them before deleting the branch, so their assignments are not lost.`);
+      return;
+    }
     const branchLabel =
       branchIds.size === 1
         ? selectedNode.data.unit.shortName
@@ -5385,7 +5405,7 @@ function StudioWorkspace() {
             {advanced ? <details className="layout-options" key="layout-options"><summary>Appearance &amp; layout</summary>
             <div className="chart-appearance-toolbar">
               <label>Chart appearance <select aria-label="Chart appearance" value={chartAppearance} disabled={!libraryViewReady} onChange={e=>void chooseChartAppearance(e.target.value as ChartAppearance)}><option value="official">Official slide</option><option value="annotated">Editor annotations</option></select></label>
-              <span>{chartFontAvailable === false ? "Century Gothic unavailable; using the system fallback" : "Century Gothic"} · source formatting where captured. Saved positions stay unchanged.</span>
+              <span>{chartFontAvailable === false ? "Century Gothic unavailable; using the system fallback" : "Century Gothic"} · source formatting where captured. Appearance changes preserve positions; structural edits reflow nearby unpinned cards.</span>
               {environment.kind === "browser" ? <LocalChartFonts onLoaded={()=>setChartFontAvailable(true)} onNotice={setNotice}/> : null}
             </div>
             <div className="layout-options__controls">
@@ -9829,6 +9849,10 @@ function StudioWorkspace() {
               <p>{pendingAiProposal.summary.text}</p>
             </div>
 
+            {pendingAiProposal.layoutWarnings?.length ? <section role="status" aria-label="Layout review needed">
+              <h3>Layout review needed</h3>
+              <ul>{pendingAiProposal.layoutWarnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+            </section> : null}
             <section
               className="ai-review-purpose"
               aria-labelledby="ai-review-purpose-title"

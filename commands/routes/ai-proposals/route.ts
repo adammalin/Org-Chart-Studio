@@ -1,3 +1,4 @@
+import { prepareChartGeometry, reflowChartEdit } from "../../../lib/chart-reflow";
 import { editableChartShapeError } from "../../../lib/editable-chart-shape";
 import { readJsonObject, jsonField } from "../../../lib/json-request";
 import { normalizeSupplements } from "../../../lib/chart-supplements";
@@ -230,9 +231,9 @@ export async function GET(request: Request) {
 }
 
 export async function stageReviewedChart(DB: D1Database, chart: ChartDocument, changeSummary?: string, extra?: (proposal: AiChartProposal) => D1PreparedStatement[] | Promise<D1PreparedStatement[]>) {
-    const proposed = chart;
-    const error = validateEditableChart(proposed);
-    if (error) return noStoreJson({ error }, { status: 422 });
+    let proposed = chart;
+    const shapeError = editableChartShapeError(proposed);
+    if (shapeError) return noStoreJson({ error: shapeError }, { status: 422 });
     const current = await loadCurrentChart(DB, proposed.id);
     if (current) {
       proposed.libraryParentId = current.libraryParentId;
@@ -274,6 +275,12 @@ export async function stageReviewedChart(DB: D1Database, chart: ChartDocument, c
         { status: 409 },
       );
     }
+    try { proposed = prepareChartGeometry(current, proposed); }
+    catch { return noStoreJson({ error: "Invalid source geometry." }, { status: 422 }); }
+    const error = validateEditableChart(proposed);
+    if (error) return noStoreJson({ error }, { status: 422 });
+    const reflow = reflowChartEdit(current, proposed);
+    proposed = reflow.chart;
     const archiveError = archiveProposalError(current, proposed);
     if (archiveError)
       return noStoreJson({ error: archiveError }, { status: 422 });
@@ -310,6 +317,7 @@ export async function stageReviewedChart(DB: D1Database, chart: ChartDocument, c
       },
       changes,
       summary,
+      ...(reflow.warnings.length ? { layoutWarnings: reflow.warnings } : {}),
     };
     await savePendingProposal(DB, proposal, await extra?.(proposal) ?? []);
     return noStoreJson({ proposal }, { status: 201 });

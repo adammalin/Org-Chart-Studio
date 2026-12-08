@@ -1,3 +1,4 @@
+import { prepareChartGeometry, reflowChartEdit } from "../../../lib/chart-reflow";
 import {agentDigest,operationId,replayOperation} from "../../../lib/agent-workflows";
 import { nextSavedTimestamp } from "../../../lib/save-timestamp";
 import { editableChartShapeError } from "../../../lib/editable-chart-shape";
@@ -1121,11 +1122,9 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "save" && body.chart) {
-    const chart = body.chart;
-    const validation = validateEditableChart(chart);
-    if (validation.error) {
-      return Response.json(validation, { status: 422 });
-    }
+    let chart = body.chart;
+    const shapeError = editableChartShapeError(chart);
+    if (shapeError) return Response.json({ error: shapeError }, { status: 422 });
     const existing = await DB.prepare("SELECT * FROM charts WHERE id = ?")
       .bind(chart.id)
       .first<ChartRow>();
@@ -1145,6 +1144,10 @@ export async function POST(request: Request) {
       );
     }
     const existingChart = chartFromRow(existing, []);
+    try { chart = prepareChartGeometry(existingChart, chart); }
+    catch { return Response.json({ error: "Invalid source geometry." }, { status: 422 }); }
+    const validation = validateEditableChart(chart);
+    if (validation.error) return Response.json(validation, { status: 422 });
     if (
       chart.sourceChecks !== undefined &&
       JSON.stringify(chart.sourceChecks) !==
@@ -1215,6 +1218,8 @@ export async function POST(request: Request) {
         parent = parents.get(parent);
       }
     }
+    const reflow = reflowChartEdit(existingChart, chart);
+    chart = reflow.chart;
     const updatedAt = nextSavedTimestamp(existing.updated_at);
     const nextChart: ChartDocument = {
       ...chart,
@@ -1265,7 +1270,7 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    return Response.json({ chart: nextChart, returnedToDraft: editingCurrent });
+    return Response.json({ chart: nextChart, returnedToDraft: editingCurrent, layout: { movedCards: reflow.movedNodeIds.length, warnings: reflow.warnings } });
   }
 
   if (body.action === "snapshot" && body.chart) {

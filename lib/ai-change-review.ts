@@ -46,6 +46,7 @@ export interface AiChartProposal {
   proposed: ChartDocument;
   changes: AiFieldChange[];
   summary: AiChangeSummary;
+  layoutWarnings?: string[];
 }
 
 export interface AiPendingProposalSummary {

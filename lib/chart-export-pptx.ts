@@ -15,6 +15,17 @@ import {
 
 const SLIDE_MARGIN = 0.18;
 
+function segmentBounds(a: {x:number;y:number}, b: {x:number;y:number}, scale: number, offsetX: number, offsetY: number) {
+  return {
+    x: offsetX + Math.min(a.x, b.x) * scale,
+    y: offsetY + Math.min(a.y, b.y) * scale,
+    w: Math.abs(b.x - a.x) * scale,
+    h: Math.abs(b.y - a.y) * scale,
+    // A line's bounding rectangle alone loses the direction of a negative slope.
+    flipV: (b.x - a.x) * (b.y - a.y) < 0,
+  };
+}
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
 }
@@ -363,8 +374,8 @@ export async function buildChartPptx(
       slide.addShape(pptx.ShapeType.rect,{x:offsetX+x*scale,y:offsetY+y*scale,w:width*scale,h:height*scale,fill:{color:card.fill,transparency:card.noFill?100:0},line:{color:card.border,width:card.noBorder?0:card.borderWidth*scale*72,transparency:card.noBorder?100:0},objectName:support?`Support panel ${id}`:`Unit card ${id}`});
       for(const [i,line] of card.lines.entries())slide.addText(line.text,{x:offsetX+(x+(line.anchor==='start'?line.x:line.anchor==='end'?line.x-width:line.x-width/2))*scale,y:offsetY+(y+line.y-line.size*.95)*scale,w:width*scale,h:line.size*1.3*scale,fontFace:'Century Gothic',fontSize:line.size*scale*72,bold:line.bold,italic:line.italic,color:line.color??'000000',rotate:line.rotation,margin:0,align:line.anchor==='start'?'left':line.anchor==='end'?'right':'center',valign:'top',breakLine:false,paraSpaceAfter:0,fit:'shrink',objectName:`Official text ${id} ${i}`});
     };
-    const drawLine=(points:{x:number;y:number}[],id:string,dashed=false)=>{for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];slide.addShape(pptx.ShapeType.line,{x:offsetX+Math.min(a.x,b.x)*scale,y:offsetY+Math.min(a.y,b.y)*scale,w:Math.max(.001,Math.abs(b.x-a.x)*scale),h:Math.max(.001,Math.abs(b.y-a.y)*scale),line:{color:'595959',width:(scene.connectorWidth??1.5)*scale*72,...(dashed?{dashType:'dash' as const}:{})},objectName:`Reporting connector ${id} ${i}`});}};
-    if(scene.sourcePresentation){for(const [si,stroke] of scene.sourcePresentation.strokes.entries()){for(let i=1;i<stroke.points.length;i++){const a=stroke.points[i-1],b=stroke.points[i];slide.addShape(pptx.ShapeType.line,{x:offsetX+Math.min(a.x,b.x)*scale,y:offsetY+Math.min(a.y,b.y)*scale,w:Math.max(.001,Math.abs(b.x-a.x)*scale),h:Math.max(.001,Math.abs(b.y-a.y)*scale),line:{color:stroke.color,width:stroke.width*scale*72,...(stroke.dash?{dashType:stroke.dash[0]<=stroke.width*1.5?'sysDot' as const:'dash' as const}:{})},objectName:`Source connector ${si} ${i}`});}}for(const [i,a] of scene.sourcePresentation.annotations.entries())drawCard(a.card,a.bounds.x,a.bounds.y,a.bounds.width,a.bounds.height,`source-annotation-${i}`);}else for(const e of scene.edges)drawLine(e.points,e.id);
+    const drawLine=(points:{x:number;y:number}[],id:string,dashed=false)=>{for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];slide.addShape(pptx.ShapeType.line,{...segmentBounds(a,b,scale,offsetX,offsetY),line:{color:'595959',width:(scene.connectorWidth??1.5)*scale*72,...(dashed?{dashType:'dash' as const}:{})},objectName:`Reporting connector ${id} ${i}`});}};
+    if(scene.sourcePresentation){for(const [si,stroke] of scene.sourcePresentation.strokes.entries()){for(let i=1;i<stroke.points.length;i++){const a=stroke.points[i-1],b=stroke.points[i];slide.addShape(pptx.ShapeType.line,{...segmentBounds(a,b,scale,offsetX,offsetY),line:{color:stroke.color,width:stroke.width*scale*72,...(stroke.dash?{dashType:stroke.dash[0]<=stroke.width*1.5?'sysDot' as const:'dash' as const}:{})},objectName:`Source connector ${si} ${i}`});}}for(const [i,a] of scene.sourcePresentation.annotations.entries())drawCard(a.card,a.bounds.x,a.bounds.y,a.bounds.width,a.bounds.height,`source-annotation-${i}`);}else for(const e of scene.edges)drawLine(e.points,e.id);
     for(const n of scene.nodes)drawCard(n.official!,n.x,n.y,n.width,n.height,n.id);
     for(const p of scene.supportPanels??[]){if(p.connector&&!scene.sourcePresentation)drawLine(p.connector.points,p.id,p.connector.style==='dashed');drawCard(p.official!,p.x,p.y,p.width,p.height,p.id,true);}
     slide.addText(`${exportLifecycleLabel(scene).replaceAll('•','|')} · Generated ${scene.generatedAt}`,{x:offsetX+52*scale,y:offsetY+(scene.height-24)*scale,w:Math.max(.1,(scene.width-104)*scale),h:20*scale,fontFace:'Century Gothic',fontSize:10*scale*72,color:'595959',margin:0,fit:'shrink',objectName:'Chart export metadata'});
@@ -425,15 +436,8 @@ export async function buildChartPptx(
     for (let index = 1; index < edge.points.length; index += 1) {
       const start = edge.points[index - 1];
       const end = edge.points[index];
-      const startX = offsetX + start.x * scale;
-      const startY = offsetY + start.y * scale;
-      const endX = offsetX + end.x * scale;
-      const endY = offsetY + end.y * scale;
       slide.addShape(pptx.ShapeType.line, {
-        x: Math.min(startX, endX),
-        y: Math.min(startY, endY),
-        w: Math.max(0.001, Math.abs(endX - startX)),
-        h: Math.max(0.001, Math.abs(endY - startY)),
+        ...segmentBounds(start, end, scale, offsetX, offsetY),
         line: {
           color: EXPORT_COLORS.darkTeal,
           width: clamp(2 * scale * 72, 0.2, 4),
@@ -456,10 +460,7 @@ export async function buildChartPptx(
       const a = p.connector!.points[i - 1],
         b = p.connector!.points[i];
       slide.addShape(pptx.ShapeType.line, {
-        x: offsetX + Math.min(a.x, b.x) * scale,
-        y: offsetY + Math.min(a.y, b.y) * scale,
-        w: Math.abs(b.x - a.x) * scale,
-        h: Math.abs(b.y - a.y) * scale,
+        ...segmentBounds(a, b, scale, offsetX, offsetY),
         line: {
           color: "65756B",
           width: 1,

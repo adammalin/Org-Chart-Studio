@@ -103,6 +103,15 @@ export function cleanOrgChartDisplayText(value: string): string {
 
 export const NODE_WIDTH = 248;
 export const NODE_HEIGHT = 132;
+
+/** Explicit saved card bounds take precedence over transient canvas measurements. */
+export function orgNodeDimensions(node: OrgFlowNode): { width: number; height: number } {
+  const positive = (...values: unknown[]) => values.map(Number).find(value => Number.isFinite(value) && value > 0)!;
+  return {
+    width: positive(node.style?.width, node.width, node.measured?.width, NODE_WIDTH),
+    height: positive(node.style?.height, node.height, node.measured?.height, NODE_HEIGHT),
+  };
+}
 export const COMPACT_ROOT_WIDTH = 720;
 export const COMPACT_BRANCH_WIDTH = 280;
 export const COMPACT_ROOT_HEIGHT = 174;
@@ -721,8 +730,7 @@ export async function runElkLayout(
     },
     children: nodes.map((flowNode) => ({
       id: flowNode.id,
-      width: NODE_WIDTH,
-      height: NODE_HEIGHT,
+      ...orgNodeDimensions(flowNode),
     })),
     edges: edges.map((edge) => ({
       id: edge.id,
